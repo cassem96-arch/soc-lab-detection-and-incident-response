@@ -1,0 +1,51 @@
+title: Inbound Connections From Single Source To Many Ports (Base Rule)
+id: cac3ecdf-655a-4440-b403-7cd01b5dbea4
+name: lab_sysmon_inbound_connection
+status: experimental
+description: Base rule matching inbound Sysmon network connections from non-loopback sources. It is not an alert by itself; the correlation rule below counts unique destination ports per source.
+author: Elliot Cassem
+date: 2026/12/12
+tags:
+    - attack.discovery
+    - attack.t1046
+logsource:
+    category: network_connection
+    product: windows
+detection:
+    selection:
+        Initiated: 'false'
+    filter_loopback:
+        SourceIp|cidr:
+            - '127.0.0.0/8'
+            - '::1/128'
+    condition: selection and not filter_loopback
+falsepositives:
+    - Authorized vulnerability scanners and admin hosts
+level: informational
+---
+title: Network Recon - Many Unique Ports Probed From One Source (Correlation)
+id: 4c2d0e10-2a9a-4cd4-ba66-3b2e85d96e4e
+name: lab_network_recon_port_probe
+status: experimental
+description: Detects one source IP connecting to 15 or more unique local ports within one minute, consistent with port or service discovery. Splunk equivalent is detections/splunk/01_network_recon_detection.spl.
+author: Elliot Cassem
+date: 2026/12/12
+references:
+    - https://attack.mitre.org/techniques/T1046/
+tags:
+    - attack.discovery
+    - attack.t1046
+correlation:
+    type: value_count
+    rules:
+        - lab_sysmon_inbound_connection
+    group-by:
+        - SourceIp
+        - Computer
+    timespan: 1m
+    condition:
+        gte: 15
+        field: DestinationPort
+falsepositives:
+    - Authorized vulnerability scanners and admin hosts (allow-list by SourceIp)
+level: medium

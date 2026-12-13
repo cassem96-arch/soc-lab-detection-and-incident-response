@@ -1,0 +1,95 @@
+title: Failed Windows Logon, Network or RDP (Base Rule)
+id: 7ae609f4-9af7-48bc-8384-3b2359287799
+name: lab_failed_logon_net_rdp
+status: experimental
+description: Base rule for Event ID 4625 with logon type 3 (network) or 10 (RemoteInteractive). Used by the correlation rules below.
+author: Elliot Cassem
+date: 2026/12/12
+tags:
+    - attack.credential-access
+    - attack.t1110
+logsource:
+    product: windows
+    service: security
+detection:
+    selection:
+        EventID: 4625
+        LogonType:
+            - 3
+            - 10
+    condition: selection
+falsepositives:
+    - Users mistyping passwords, stale saved credentials, service accounts with old passwords
+level: informational
+---
+title: Successful Windows Logon, Network or RDP (Base Rule)
+id: fc9edaf5-799b-4656-b065-b59b74cec645
+name: lab_successful_logon_net_rdp
+status: experimental
+description: Base rule for Event ID 4624 with logon type 3 or 10. Used by the temporal correlation below.
+author: Elliot Cassem
+date: 2026/12/12
+tags:
+    - attack.initial-access
+    - attack.t1078
+logsource:
+    product: windows
+    service: security
+detection:
+    selection:
+        EventID: 4624
+        LogonType:
+            - 3
+            - 10
+    condition: selection
+level: informational
+---
+title: Failed Logon Spike (Correlation)
+id: f90663ab-5ca7-4270-822f-4d0f1b376ab2
+name: lab_failed_logon_spike
+status: experimental
+description: Five or more failed network/RDP logons for the same account from the same source within 10 minutes.
+author: Elliot Cassem
+date: 2026/12/12
+tags:
+    - attack.credential-access
+    - attack.t1110
+correlation:
+    type: event_count
+    rules:
+        - lab_failed_logon_net_rdp
+    group-by:
+        - IpAddress
+        - TargetUserName
+    timespan: 10m
+    condition:
+        gte: 5
+falsepositives:
+    - Expired passwords on services or mapped drives
+level: medium
+---
+title: Failed Logon Spike Followed By Successful Logon (Correlation)
+id: dfe0a7ce-270c-4cf1-8d8a-c11cdd64ebb3
+name: lab_failed_logon_spike_then_success
+status: experimental
+description: A failed-logon spike followed by a successful logon for the same account and source within 15 minutes, which may indicate a guessed or reused password. Splunk equivalent is detections/splunk/02_failed_logon_spike_detection.spl.
+author: Elliot Cassem
+date: 2026/12/12
+references:
+    - https://attack.mitre.org/techniques/T1110/
+tags:
+    - attack.credential-access
+    - attack.t1110
+    - attack.t1078
+correlation:
+    type: temporal_ordered
+    rules:
+        - lab_failed_logon_spike
+        - lab_successful_logon_net_rdp
+    group-by:
+        - IpAddress
+        - TargetUserName
+    timespan: 15m
+falsepositives:
+    - A user who mistyped a password several times and then succeeded
+level: high

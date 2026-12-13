@@ -1,0 +1,24 @@
+<!--
+  Minimal Sysmon configuration for a LAB endpoint.
+  It logs ALL process creations (Event ID 1) and network connections (Event ID 3), except Splunk's own traffic,
+  so the detections in this repo have data to work with. This is intentionally verbose and is NOT meant for production.
+  For a production-grade baseline, start from a maintained community config (for example SwiftOnSecurity/sysmon-config
+  or olafhartong/sysmon-modular) and review it before deploying.
+  Check the schema version your Sysmon build supports with:  Sysmon64.exe -s   and adjust schemaversion below if needed.
+-->
+<Sysmon schemaversion="4.90">
+  <HashAlgorithms>sha256</HashAlgorithms>
+  <EventFiltering>
+    <RuleGroup name="ProcessCreate" groupRelation="or">
+      <ProcessCreate onmatch="exclude">
+        <Image condition="end with">splunkd.exe</Image>
+        <Image condition="end with">splunk-winevtlog.exe</Image>
+      </ProcessCreate>
+    </RuleGroup>
+    <RuleGroup name="NetworkConnect" groupRelation="or">
+      <NetworkConnect onmatch="exclude">
+        <Image condition="end with">splunkd.exe</Image>
+      </NetworkConnect>
+    </RuleGroup>
+  </EventFiltering>
+</Sysmon>

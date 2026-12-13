@@ -1,0 +1,31 @@
+```
+  Detection : Burst of failed logons followed by a successful logon (possible password guessing)
+  MITRE     : T1110 Brute Force (Tactic: Credential Access); success after failures hints at T1078
+  Data      : Windows Security log (Event ID 4625 failure, 4624 success), index=wineventlog,
+              source="WinEventLog:Security" via the Splunk Add-on for Microsoft Windows.
+              Field names differ by add-on version; coalesce() below covers the common variants.
+  Schedule  : every 5 minutes, time range -15m@m to now
+  Threshold : >= 5 failures for the same account from the same source, then a success afterwards
+  Scope     : Logon_Type 3 (network) and 10 (RemoteInteractive/RDP) only, to cut local noise.
+  Triage    : confirm whether the success is the real user (helpdesk ticket, travel, password reset)
+              before escalating; if not, treat the account as compromised.
+```
+index=wineventlog source="WinEventLog:Security" (EventCode=4625 OR EventCode=4624)
+| eval src=coalesce(src_ip, Source_Network_Address, IpAddress)
+| eval acct=lower(coalesce(user, TargetUserName, mvindex(Account_Name, -1)))
+| eval logon_type=coalesce(Logon_Type, LogonType)
+| where logon_type IN ("3","10") AND isnotnull(src) AND src!="-" AND src!="::1" AND src!="127.0.0.1" AND acct!="-" AND NOT match(acct, "\$$")
+| eval t_fail=if(EventCode=4625, _time, null()), t_succ=if(EventCode=4624, _time, null())
+| stats count(eval(EventCode=4625)) AS failures
+        count(eval(EventCode=4624)) AS successes
+        min(t_fail) AS first_failure
+        max(t_fail) AS last_failure
+        max(t_succ) AS last_success
+        BY Computer, src, acct
+| where failures >= 5 AND successes >= 1 AND last_success > last_failure
+| eval seconds_to_success=last_success - last_failure
+| eval first_failure=strftime(first_failure, "%Y-%m-%d %H:%M:%S"),
+       last_failure=strftime(last_failure, "%Y-%m-%d %H:%M:%S"),
+       last_success=strftime(last_success, "%Y-%m-%d %H:%M:%S")
+| eval severity=if(failures >= 20, "high", "medium"), mitre_technique="T1110"
+| table Computer, src, acct, failures, first_failure, last_failure, last_success, seconds_to_success, severity, mitre_technique

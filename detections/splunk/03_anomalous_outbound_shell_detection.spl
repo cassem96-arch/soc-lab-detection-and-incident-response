@@ -1,0 +1,33 @@
+```
+  Detection : Command shell / PowerShell making an outbound connection to a non-private IP
+  MITRE     : T1059 Command and Scripting Interpreter (T1059.001 PowerShell, T1059.003 Windows Cmd)
+  Data      : Sysmon Event ID 1 (ProcessCreate) and Event ID 3 (NetworkConnect), index=sysmon.
+              Both events share ProcessGuid, so one process is followed from start to connection.
+  Schedule  : every 5 minutes, time range -10m@m to now
+  Logic     : a cmd/powershell/pwsh process initiated a connection to a public IP address.
+              Severity is raised when its parent is an Office app, script host, browser helper,
+              WMI provider or web server worker (a common sign of initial-access abuse).
+  Tuning    : allow-list known admin tooling by Computer + CommandLine; software installers and
+              package managers are the usual false positives.
+  Lab note  : on a host-only lab network, public IPs are unreachable. To exercise this rule in the
+              lab, temporarily treat an extra lab range as "external" by editing the cidrmatch list.
+```
+index=sysmon source="XmlWinEventLog:Microsoft-Windows-Sysmon/Operational" (EventCode=1 OR EventCode=3)
+| where match(lower(Image), "\\\\(cmd|powershell|pwsh)\.exe$")
+| eval is_external=if(EventCode=3 AND Initiated="true"
+        AND NOT (cidrmatch("10.0.0.0/8", DestinationIp) OR cidrmatch("172.16.0.0/12", DestinationIp)
+              OR cidrmatch("192.168.0.0/16", DestinationIp) OR cidrmatch("127.0.0.0/8", DestinationIp)
+              OR cidrmatch("169.254.0.0/16", DestinationIp) OR DestinationIp="::1" OR like(DestinationIp, "fe80:%")), 1, 0)
+| eval odd_parent=if(EventCode=1 AND match(lower(ParentImage),
+        "\\\\(winword|excel|powerpnt|outlook|wscript|cscript|mshta|wmiprvse|w3wp|msedgewebview2|acrord32)\.exe$"), 1, 0)
+| stats min(_time) AS first_seen
+        values(eval(if(EventCode=1, ParentImage, null()))) AS parent_image
+        values(eval(if(EventCode=1, CommandLine, null()))) AS command_line
+        values(eval(if(is_external=1, DestinationIp . ":" . tostring(DestinationPort), null()))) AS external_connections
+        sum(is_external) AS external_connection_count
+        max(odd_parent) AS odd_parent
+        BY Computer, User, Image, ProcessGuid
+| where external_connection_count >= 1
+| eval severity=if(odd_parent=1, "high", "medium"), mitre_technique="T1059"
+| eval first_seen=strftime(first_seen, "%Y-%m-%d %H:%M:%S")
+| table first_seen, Computer, User, Image, parent_image, command_line, external_connections, external_connection_count, severity, mitre_technique

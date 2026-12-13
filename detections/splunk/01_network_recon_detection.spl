@@ -1,0 +1,24 @@
+```
+  Detection : Network reconnaissance - many unique ports probed from one source IP
+  MITRE     : T1046 Network Service Discovery (Tactic: Discovery)
+  Data      : Sysmon Event ID 3 (NetworkConnect) on the Windows endpoint, forwarded to index=sysmon
+              (needs the Splunk Add-on for Sysmon). Inbound connections are Initiated=false;
+              for those events SourceIp is the REMOTE peer and DestinationPort is the LOCAL port.
+  Schedule  : every 5 minutes, time range -10m@m to now
+  Threshold : >= 15 unique destination ports from one source within 1 minute (tune for your lab)
+  Triage    : see reports/INCIDENT_REPORT_TEMPLATE.md; check whether the source is an approved
+              scanner (vulnerability scanner, your own admin host) before escalating.
+  Alt. data : Windows Firewall log (pfirewall.log) or a network sensor; swap the index and field names.
+```
+index=sysmon source="XmlWinEventLog:Microsoft-Windows-Sysmon/Operational" EventCode=3 Initiated=false
+| where NOT cidrmatch("127.0.0.0/8", SourceIp) AND SourceIp!="::1"
+| bin _time span=1m
+| stats dc(DestinationPort) AS unique_ports
+        count AS connection_count
+        values(Image) AS listening_processes
+        BY _time, Computer, SourceIp
+| where unique_ports >= 15
+| eval severity=case(unique_ports>=100, "high", unique_ports>=40, "medium", true(), "low")
+| eval mitre_technique="T1046"
+| sort 0 - unique_ports
+| table _time, Computer, SourceIp, unique_ports, connection_count, listening_processes, severity, mitre_technique

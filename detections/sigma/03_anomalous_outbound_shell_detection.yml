@@ -1,0 +1,98 @@
+title: Command Shell Or PowerShell Connecting To Public IP
+id: c778694d-87a4-4d9b-8912-38efa27eb936
+name: lab_shell_external_connection
+status: experimental
+description: cmd.exe, powershell.exe or pwsh.exe initiating a network connection to a non-private address (Sysmon Event ID 3). Splunk equivalent is detections/splunk/03_anomalous_outbound_shell_detection.spl.
+author: Elliot Cassem
+date: 2026/12/12
+references:
+    - https://attack.mitre.org/techniques/T1059/
+tags:
+    - attack.execution
+    - attack.t1059.001
+    - attack.t1059.003
+logsource:
+    category: network_connection
+    product: windows
+detection:
+    selection:
+        Initiated: 'true'
+        Image|endswith:
+            - '\cmd.exe'
+            - '\powershell.exe'
+            - '\pwsh.exe'
+    filter_private:
+        DestinationIp|cidr:
+            - '10.0.0.0/8'
+            - '172.16.0.0/12'
+            - '192.168.0.0/16'
+            - '127.0.0.0/8'
+            - '169.254.0.0/16'
+            - '::1/128'
+            - 'fe80::/10'
+    condition: selection and not filter_private
+falsepositives:
+    - Admin scripts that download files or call web APIs
+    - Software installers and package managers
+level: medium
+---
+title: Command Shell Spawned By Office App, Script Host Or Web Server
+id: 69a3bd1a-7155-439a-abdb-3499081d375e
+name: lab_shell_suspicious_parent
+status: experimental
+description: cmd.exe, powershell.exe or pwsh.exe created by an Office application, script host, WMI provider or web server worker (Sysmon Event ID 1).
+author: Elliot Cassem
+date: 2026/12/12
+references:
+    - https://attack.mitre.org/techniques/T1059/
+tags:
+    - attack.execution
+    - attack.t1059.001
+    - attack.t1059.003
+logsource:
+    category: process_creation
+    product: windows
+detection:
+    selection_child:
+        Image|endswith:
+            - '\cmd.exe'
+            - '\powershell.exe'
+            - '\pwsh.exe'
+    selection_parent:
+        ParentImage|endswith:
+            - '\winword.exe'
+            - '\excel.exe'
+            - '\powerpnt.exe'
+            - '\outlook.exe'
+            - '\wscript.exe'
+            - '\cscript.exe'
+            - '\mshta.exe'
+            - '\wmiprvse.exe'
+            - '\w3wp.exe'
+            - '\acrord32.exe'
+    condition: selection_child and selection_parent
+falsepositives:
+    - Legitimate macros or management scripts (allow-list by CommandLine)
+level: medium
+---
+title: Shell From Suspicious Parent Then Outbound Connection (Correlation)
+id: 89257ba2-288e-4d85-b0d8-1c3b12a2222a
+name: lab_shell_chain_then_egress
+status: experimental
+description: The same process (ProcessGuid) is created by a suspicious parent and then connects to a public IP within 5 minutes. This is the high-severity case in the Splunk rule.
+author: Elliot Cassem
+date: 2026/12/12
+tags:
+    - attack.execution
+    - attack.t1059
+correlation:
+    type: temporal_ordered
+    rules:
+        - lab_shell_suspicious_parent
+        - lab_shell_external_connection
+    group-by:
+        - ProcessGuid
+    timespan: 5m
+falsepositives:
+    - Legitimate automation launched from Office or web-server processes
+level: high

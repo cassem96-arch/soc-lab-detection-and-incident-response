@@ -1,0 +1,44 @@
+<dashboard version="1.1" theme="dark">
+  <label>SOC Lab Overview</label>
+  <description>Telemetry health and detection summary for the SOC lab kit. Import via Settings > User Interface > Views > New, or paste into a new Classic dashboard's Source editor.</description>
+  <row>
+    <panel>
+      <title>Telemetry health: events per index (last 24h)</title>
+      <chart>
+        <search><query><![CDATA[| tstats count WHERE index=wineventlog OR index=sysmon BY index, _time span=1h]]></query><earliest>-24h@h</earliest><latest>now</latest></search>
+        <option name="charting.chart">column</option>
+        <option name="charting.chart.stackMode">stacked</option>
+      </chart>
+    </panel>
+    <panel>
+      <title>Sysmon events by Event ID</title>
+      <chart>
+        <search><query><![CDATA[index=sysmon source="XmlWinEventLog:Microsoft-Windows-Sysmon/Operational" | stats count BY EventCode]]></query><earliest>-24h@h</earliest><latest>now</latest></search>
+        <option name="charting.chart">bar</option>
+      </chart>
+    </panel>
+  </row>
+  <row>
+    <panel>
+      <title>Failed vs successful logons (4625 / 4624)</title>
+      <chart>
+        <search><query><![CDATA[index=wineventlog source="WinEventLog:Security" (EventCode=4625 OR EventCode=4624) | timechart span=15m count BY EventCode]]></query><earliest>-24h@h</earliest><latest>now</latest></search>
+        <option name="charting.chart">line</option>
+      </chart>
+    </panel>
+    <panel>
+      <title>Top sources by unique local ports touched (T1046 view)</title>
+      <table>
+        <search><query><![CDATA[index=sysmon source="XmlWinEventLog:Microsoft-Windows-Sysmon/Operational" EventCode=3 Initiated=false | stats dc(DestinationPort) AS unique_ports count BY SourceIp | sort 0 - unique_ports | head 10]]></query><earliest>-24h@h</earliest><latest>now</latest></search>
+      </table>
+    </panel>
+  </row>
+  <row>
+    <panel>
+      <title>Shell processes with public outbound connections (T1059 view)</title>
+      <table>
+        <search><query><![CDATA[index=sysmon source="XmlWinEventLog:Microsoft-Windows-Sysmon/Operational" EventCode=3 Initiated=true | where match(lower(Image), "\\\\(cmd|powershell|pwsh)\.exe$") AND NOT (cidrmatch("10.0.0.0/8", DestinationIp) OR cidrmatch("172.16.0.0/12", DestinationIp) OR cidrmatch("192.168.0.0/16", DestinationIp) OR cidrmatch("127.0.0.0/8", DestinationIp)) | stats count values(DestinationIp) AS destinations BY Computer, Image, User]]></query><earliest>-24h@h</earliest><latest>now</latest></search>
+      </table>
+    </panel>
+  </row>
+</dashboard>
